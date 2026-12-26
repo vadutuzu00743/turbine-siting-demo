@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turbine siting demo</title>
+<meta name="claude:search" content="Interactive wind farm layout tool on an invented site. A map with contour lines, land parcels, homes and roads; the page works out where turbines may stand, picks a layout, draws access roads, and lets you drag turbines and see which rule breaks. Sliders for turbine count, wind and the price of touching a neighbour's land, a trade-off chart, and a CAD drawing (DXF) export. A site planning optimiser or GIS decision tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10151a);--ink:light-dark(#14181c,#eef1f3);--mut:light-dark(#545d66,#a3adb6);--line:light-dark(#d5dade,#303a43);
+--blue:light-dark(#0b3fd6,#7fa2ff);--red:light-dark(#d3201a,#ff6b61);--new:light-dark(#a3128a,#f07ad8);--wheat:light-dark(#ffd84d,#8d7220);--land:light-dark(#eceee8,#1c2429);--cont:light-dark(#a8683a,#a97d58);--road:light-dark(#5a626a,#9aa4ad);--on:light-dark(#fff,#0b1016)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,44px) max(3vw,16px)}.wrap{max-width:1320px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.08;margin:0;letter-spacing:-.015em;text-wrap:balance}h1{font-size:clamp(32px,4.4vw,50px)}h2{font-size:clamp(25px,3vw,34px)}h3{font-size:18px}
+p{margin:0;max-width:68ch}.mut{color:var(--mut)}.s{font-size:14px}b.n{font-variant-numeric:tabular-nums}
+button{font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;min-height:44px;padding:8px 14px;border-radius:6px;border:1.5px solid var(--ink);background:none;color:inherit;cursor:pointer}button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--blue);border-color:var(--blue);color:var(--on)}:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.head{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px 48px;align-items:end;margin-bottom:18px}
+.tool{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:0 26px;align-items:start}
+.map{position:relative;aspect-ratio:3/2;background:var(--land);overflow:hidden;border-radius:4px}
+.map canvas,.map svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.map svg{touch-action:pan-y}.map .t{cursor:grab;touch-action:none}.map .t:focus{outline:none}.map .t:focus-visible .hit{stroke:var(--ink);stroke-width:14}
+svg text{font-family:Overpass,system-ui,sans-serif;fill:var(--ink)}
+#wait{position:absolute;inset:auto 16px 16px;background:var(--bg);padding:10px 14px;border-radius:4px;font-weight:600}#wait i{display:block;height:6px;background:var(--blue);width:0;margin-top:6px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:10px}
+.steps button{border:0;border-top:5px solid var(--line);border-radius:0;text-align:left;padding:8px 12px 4px 0;display:grid;align-content:start;font-weight:400;font-size:14px;color:var(--mut)}
+.steps button b{display:block;font-size:clamp(20px,2.3vw,28px);font-weight:800;color:var(--ink);line-height:1.15}
+.steps button[aria-pressed=true]{border-color:var(--blue);color:var(--ink)}
+#why{min-height:3em;margin-top:8px}
+.side{display:grid;gap:14px}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.nums b{display:block;font-size:30px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}.nums span{font-size:14px;color:var(--mut)}
+.f{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:15px}.f output{font-weight:800;font-variant-numeric:tabular-nums}.f input{grid-column:1/-1;width:100%;height:30px;margin:0;accent-color:var(--blue)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:940px){.tool,.head{grid-template-columns:minmax(0,1fr)}.tool{gap:18px}.side{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px 28px;align-items:start}}
+@media(max-width:560px){.steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 0}}
+</style>
+<main>
+<section class="band"><div class="wrap">
+  <div class="head"><h1>Where can the turbines stand?</h1><p>Every spot, distance, pad and road below is calculated in your browser. Move a slider, or drag a turbine and see which rule it breaks. <span class="mut">The site, terrain and turbine are invented.</span></p></div>
+  <div class="tool">
+    <div>
+      <div class="map" id="map"><canvas id="cv" aria-hidden="true"></canvas><svg id="sv" viewBox="0 0 3600 2400" role="group" aria-label="Site map with parcels, roads, homes and turbines"></svg><div id="wait" role="status">Trying positions<i id="bar"></i></div></div>
+      <div class="steps" id="steps" role="group" aria-label="Show a stage of the calculation on the map"></div>
+      <p id="why" class="s" aria-live="polite"></p>
+    </div>
+    <div class="side">
+      <div class="nums" id="nums"></div>
+      <div style="display:grid;gap:10px">
+        <div class="f"><label for="count">Turbines wanted</label><output id="countO"></output><input type="range" id="count" min="4" max="16" step="1" value="12"></div>
+        <div class="f"><label for="price">Sparing one neighbour's parcel is worth</label><output id="priceO"></output><input type="range" id="price" min="0" max="1500" step="20" value="200"></div>
+        <div class="f"><label for="wind">Wind comes from</label><output id="windO"></output><input type="range" id="wind" min="0" max="350" step="10" value="300"></div>
+        <div class="f"><label for="grade">Steepest access road</label><output id="gradeO"></output><input type="range" id="grade" min="4" max="12" step="1" value="8"></div>
+      </div>
+      <div class="row"><button class="pri" id="dl" type="button">Download the drawing (DXF)</button><button id="undo" type="button" disabled>Undo</button><button id="free" type="button" disabled>Release moved turbines</button></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px;align-items:start}
+.wheat{background:light-dark(#ffe68a,#2b2714)}
+#close{width:100%;aspect-ratio:1.35;display:block;background:var(--land);border-radius:4px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px;margin-top:22px}.facts b{display:block;font-size:clamp(22px,2.6vw,32px);font-weight:800;line-height:1.1}.facts span{font-size:14px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band wheat"><div class="wrap two">
+  <div><h2 id="clT">One turbine, close up</h2><p style="margin:8px 0 14px">The ground is levelled so that what is dug out fills what is missing. The crane pad must stay on the client's land; the blade area may lie on a neighbour's during the build, and that has a price.</p><p class="s" id="clW"></p><div class="facts" id="facts"></div></div>
+  <div><svg id="close" viewBox="0 0 324 240" role="img" aria-label="Plan of the selected turbine's pads with digging and filling"></svg></div>
+</div></section>
+
+<style>
+#chart{width:100%;height:320px;display:block}#chart g[role=button]{cursor:pointer}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:8px clamp(2px,.8vw,8px);border-bottom:1px solid var(--line);text-align:right}th{font-weight:600;font-size:14px;color:var(--mut);vertical-align:bottom}th:first-child,td:first-child{text-align:left}td button{min-height:44px;padding:4px 12px}
+</style>
+<section class="band"><div class="wrap two">
+  <div><h2>The trade-off somebody has to decide</h2><p style="margin:8px 0 10px" id="trT"></p><svg id="chart" role="group" aria-label="Earth moved against neighbours' parcels touched"></svg></div>
+  <div><h2>Layouts to compare</h2><p style="margin:8px 0 12px">Save a layout, change something, save again.</p><button id="save" type="button">Save this layout</button><div style="margin-top:10px"><table id="tab"></table></div></div>
+</div></section>
+
+<style>.err{display:grid;gap:12px;margin-top:16px}.err div{display:grid;gap:4px}.err i{display:block;height:26px;background:var(--red)}.err .ok i{background:var(--blue)}.err b{font-size:20px}</style>
+<section class="band" style="background:var(--land)"><div class="wrap two">
+  <div><h2>How far to trust the ground</h2><p style="margin:8px 0">Survey points exist only on the client's parcels, but pads and roads reach past them. So the free satellite model is corrected with the survey, and one survey point in five is hidden to see how well it guesses.</p><p id="curse"></p></div>
+  <div class="err" id="err"></div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+  <div><h2>What this is</h2><p style="margin-top:8px">I'm Vlad Armaselu. This is a small rebuild, made with Claude Code, of tools I worked on for a freelance wind farm project. There I combined land registry and survey data in Python and delivered the layouts as DXF and DWG drawings. That project is confidential, so nothing from it appears here.</p></div>
+  <div><h2>What it leaves out</h2><p style="margin-top:8px">It keeps turbines apart but does not model wind or energy yield. Side slopes, soil and drainage are not in the earth figure, and roads are counted at 5 m³ per metre when layouts are chosen. The distances are round example values, not the law of any country. Do not build from it.</p></div>
+</div></section>
+</main>
+<script src="engine.js"></script>
+<script>
+{
+const S = window.Siting, $ = i => document.getElementById(i), nf = (v, d = 0) => v.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const Y = y => S.H - y, pts = P => P.map(p => p[0].toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" "), plural = (n, a, b) => n + " " + (n === 1 ? a : b);
+const cs = n => { const e = document.createElement("i"); e.style.color = `var(--${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+let A = null, T = [], net = { paths: [], failed: [], km: 0, cross: [] }, pins = [], pool = [], sel = null, stage = 3, saved = [], hist = [], job = 0, dl = null, nextV = 0;
+const opt = () => ({ count: +$("count").value, price: +$("price").value, wind: +$("wind").value, grade: +$("grade").value / 100 });
+const sig = () => { const o = opt(); return JSON.stringify([o.count, o.wind, o.grade, pins]); };
+
+/* ---- map ground ---- */
+let shade = null;
+function hill() { const c = document.createElement("canvas"); c.width = S.NX; c.height = S.NY; const x = c.getContext("2d"), im = x.createImageData(S.NX, S.NY), z = S.terrain.z; for (let j = 0; j < S.NY; j++) for (let i = 0; i < S.NX; i++) { const k = j * S.NX + i, l = z[k + (i < S.NX - 1 ? 1 : 0)] - z[k - (i ? 1 : 0)], u = z[k + (j < S.NY - 1 ? S.NX : 0)] - z[k - (j ? S.NX : 0)], v = (-l + u) * -.17, q = ((S.NY - 1 - j) * S.NX + i) * 4; im.data[q] = im.data[q + 1] = im.data[q + 2] = v > 0 ? 255 : 0; im.data[q + 3] = Math.min(105, Math.abs(v) * 105); } x.putImageData(im, 0, 0); return c; }
+function contours(x, step, w) {
+  const z = S.terrain.z, G = 4; x.beginPath();
+  for (let j = 0; j + G < S.NY; j += G) for (let i = 0; i + G < S.NX; i += G) {
+    const a = z[j * S.NX + i], b = z[j * S.NX + i + G], c = z[(j + G) * S.NX + i + G], d = z[(j + G) * S.NX + i], lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
+    for (let l = Math.ceil(lo / step) * step; l < hi; l += step) { const e = [], P = (p, q, X, Y0, X2, Y2) => { if ((p < l) !== (q < l)) { const t = (l - p) / (q - p); e.push([X + (X2 - X) * t, Y0 + (Y2 - Y0) * t]); } }; P(a, b, i, j, i + G, j); P(b, c, i + G, j, i + G, j + G); P(c, d, i + G, j + G, i, j + G); P(d, a, i, j + G, i, j); for (let m = 0; m + 1 < e.length; m += 2) { x.moveTo(e[m][0] * S.C, Y(e[m][1] * S.C)); x.lineTo(e[m + 1][0] * S.C, Y(e[m + 1][1] * S.C)); } }
+  } x.lineWidth = w; x.stroke();
+}
+function ground() {
+  const c = $("cv"), w = $("map").clientWidth, r = Math.min(2, devicePixelRatio || 1); if (!w) return; c.width = w * r; c.height = w * r / 1.5; const x = c.getContext("2d"), k = c.width / S.W; x.scale(k, k); const px = S.W / w;
+  x.fillStyle = cs("land"); x.fillRect(0, 0, S.W, S.H);
+  S.parcels.forEach(p => { x.beginPath(); p.p.forEach((q, i) => x[i ? "lineTo" : "moveTo"](q[0], Y(q[1]))); x.closePath(); if (p.ours) { x.fillStyle = cs("wheat"); x.fill(); } });
+  shade = shade || hill(); x.drawImage(shade, 0, 0, S.W, S.H);
+  x.strokeStyle = cs("ink"); x.globalAlpha = .22; x.lineWidth = .7 * px; S.parcels.forEach(p => { x.beginPath(); p.p.forEach((q, i) => x[i ? "lineTo" : "moveTo"](q[0], Y(q[1]))); x.closePath(); x.stroke(); });
+  x.globalAlpha = .75; x.strokeStyle = cs("cont"); contours(x, 5, .6 * px); contours(x, 25, 1.5 * px); x.globalAlpha = 1;
+  if (A && stage < 3) { const g = S.GRID, ok = cs("blue"), no = cs("red"); A.spots.forEach(([a, b, k]) => { const far = k !== "ok" && k !== "shape", out = stage === 1 && far || stage === 2 && k === "shape"; if (stage === 2 && far) return; x.fillStyle = out ? no : ok; x.fillRect(a - g * .4, Y(b) - g * .4, g * .8, g * .8); }); }
+}
+const line = (P, c, w, e = "") => `<polyline points="${pts(P)}" fill="none" stroke="var(--${c})" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" ${e}/>`;
+function draw() {
+  const px = S.W / ($("map").clientWidth || 900), t = (x, y, s, a = "start") => `<text x="${x}" y="${Y(y)}" font-size="${13 * px}" text-anchor="${a}" stroke="var(--bg)" stroke-width="${3.5 * px}" paint-order="stroke" font-weight="600">${s}</text>`;
+  let h = line(S.mainRoad, "road", 6 * px) + line(S.mainRoad, "bg", 3 * px) + S.farmRoads.map(r => line(r, "road", 2.5 * px)).join("") + line(S.powerLine, "ink", 1.4 * px);
+  for (let i = 0; i <= 8; i++) { const [a, b] = S.powerLine, x = a[0] + (b[0] - a[0]) * i / 8, y = a[1] + (b[1] - a[1]) * i / 8; h += `<circle cx="${x}" cy="${Y(y)}" r="${2.6 * px}" fill="var(--ink)"/>`; }
+  h += S.homes.map(q => `<rect x="${q[0] - 11}" y="${Y(q[1]) - 9}" width="22" height="18" fill="var(--ink)"/>`).join("");
+  if (stage === 1) { const a = `fill="none" stroke="var(--red)" stroke-opacity=".16" stroke-linecap="butt"`; h += [[S.mainRoad, S.RULES.mainRoad], [S.powerLine, S.RULES.power], ...S.farmRoads.map(r => [r, S.RULES.farmRoad])].map(([r, d]) => `<polyline points="${pts(r)}" ${a} stroke-width="${2 * d}"/>`).join(""); }
+  h += t(60, 640, "Homes") + t(1230, 330, "Main road") + t(60, 1385, "Farm road") + t(2560, 2290, "Power line");
+  if (stage === 3) {
+    const cur = T.find(q => q.name === sel); if (cur) { const o = opt(); h += `<ellipse cx="${cur.x}" cy="${Y(cur.y)}" rx="${S.RULES.across}" ry="${S.RULES.along}" transform="rotate(${o.wind} ${cur.x} ${Y(cur.y)})" fill="var(--blue)" fill-opacity=".07" stroke="var(--blue)" stroke-width="${1.2 * px}" stroke-dasharray="${5 * px} ${4 * px}"/>`; }
+    h += net.paths.map(p => line(p.p, "bg", 5.5 * px) + line(p.p, "new", 3 * px)).join("");
+    h += T.map(q => { const bad = q.why && q.why.length, c = bad ? "red" : "blue", on = q.name === sel; return `<g class="t" data-n="${q.name}" tabindex="0" role="button" aria-label="${q.name}, ${bad ? q.why.join("; ") : nf(q.earth) + " cubic metres"}. Arrow keys move it.">${S.SHAPES.map(s => `<polygon points="${pts(S.outline(q, s))}" fill="var(--${c})" fill-opacity="${s.perm ? 1 : .35}"/>`).join("")}<circle class="hit" cx="${q.x}" cy="${Y(q.y)}" r="${22 * px}" fill="transparent"/><circle cx="${q.x}" cy="${Y(q.y)}" r="${(on ? 13 : 11) * px}" fill="var(--${c})" stroke="var(--bg)" stroke-width="${2 * px}"/><text x="${q.x}" y="${Y(q.y) + 4.6 * px}" font-size="${12.5 * px}" text-anchor="middle" font-weight="800" style="fill:var(--on)">${q.name.slice(1)}</text>${q.pin ? `<circle cx="${q.x + 11 * px}" cy="${Y(q.y) - 11 * px}" r="${4.5 * px}" fill="var(--ink)" stroke="var(--bg)" stroke-width="${1.5 * px}"/>` : ""}</g>`; }).join("");
+  }
+  const f = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.n : null; $("sv").innerHTML = h; if (f) { const e = $("sv").querySelector(`[data-n="${f}"]`); if (e) e.focus({ preventScroll: true }); }
+}
+
+/* ---- words and numbers ---- */
+function words() {
+  const o = opt(), s = S.total(T), broken = T.filter(t => t.why && t.why.length);
+  $("countO").value = o.count; $("priceO").value = nf(o.price) + " m³"; $("windO").value = DIRS[Math.round(o.wind / 45) % 8] + " " + o.wind + "°"; $("gradeO").value = $("grade").value + "%";
+  $("nums").innerHTML = [[T.length < o.count ? `${T.length} of ${o.count}` : T.length, (T.length < o.count ? "turbines fit" : "turbines placed") + (broken.length ? `, ${broken.length} breaking a rule` : "")], [nf(s.earth), "m³ of earth dug and filled"], [s.near, s.near === 1 ? "neighbour's parcel touched by pads" : "neighbours' parcels touched by pads"], [nf(net.km, 1) + " km", "of new access road" + (net.cross.length ? `, crossing ${plural(net.cross.length, "neighbour's parcel", "neighbours' parcels")}` : "")]].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join("");
+  $("undo").disabled = !hist.length; $("free").disabled = !pins.length;
+  if (!A) return; const c = A.count, far = c.homes + c.mainRoad + c.power + c.farmRoad;
+  $("steps").innerHTML = [[c.spots, "spots on the client's land"], [c.spots - far, "far enough from homes, roads and the power line"], [c.spots - far - c.shape, "where the pads fit and touch no road"], [T.length, "chosen to work together"]].map(([n, t], i) => `<button type="button" data-s="${i}" aria-pressed="${i === stage}"><b>${nf(n)}</b>${t}</button>`).join("");
+  $("why").textContent = [`Yellow is the client's land, sampled every ${S.GRID} m.`, `Red is ruled out: ${nf(c.homes)} spots by homes (${S.RULES.homes} m), ${nf(c.mainRoad)} by the main road and ${nf(c.power)} by the power line (${S.RULES.power} m each), ${nf(c.farmRoad)} by farm roads (${S.RULES.farmRoad} m).`, `At each spot the pads were turned through 24 angles and mirrored: ${nf(c.tried)} placements tried, ${nf(c.valid)} allowed. Red spots have no angle that works.`,
+    broken.length ? broken.map(t => `${t.name}: ${t.why.join("; ")}.`).join(" ") : pins.length ? `${plural(pins.length, "turbine is", "turbines are")} held where you put ${pins.length === 1 ? "it" : "them"}; the rest were chosen around ${pins.length === 1 ? "it" : "them"}. Every rule is met.` : `Every rule is met. Drag a turbine, or select one and use the arrow keys. The dashed oval is the space it keeps clear, longest along the wind.`][stage];
+  $("why").style.color = stage === 3 && broken.length ? "var(--red)" : "";
+}
+function closeup() {
+  const t = T.find(q => q.name === sel) || T[0]; if (!t) return; const cx = t.x, cy = t.y, vx = cx - 162, vy = Y(cy) - 120; $("close").setAttribute("viewBox", `${vx} ${vy} 324 240`); $("clT").textContent = `Turbine ${t.name.slice(1)}, close up`;
+  let h = S.parcels.filter(p => p.p.some(q => 1) && Math.min(...p.p.map(q => q[0])) < cx + 200 && Math.max(...p.p.map(q => q[0])) > cx - 200).map(p => `<polygon points="${pts(p.p)}" fill="${p.ours ? "var(--wheat)" : "var(--land)"}" stroke="var(--ink)" stroke-opacity=".45" stroke-width=".8"/>`).join("");
+  h += [...S.farmRoads, S.mainRoad].map(r => line(r, "road", 5)).join("");
+  const a = t.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), bad = t.why && t.why.length; let cut = 0, fill = 0, most = 0;
+  if (!(bad && !t.earth)) S.SHAPES.forEach(q => { const [x0, x1, y0, y1] = q.c ? [-12, 12, -12, 12] : q.r; for (let x = x0 + 2; x < x1; x += 4) for (let y = y0 + 2; y < y1; y += 4) { if (q.c && Math.hypot(x, y) > 12.5 || !q.c && q.perm && Math.hypot(x, y) <= 12) continue; const v = t.mirror ? -y : y, X = cx + x * c - v * s, Z = cy + x * s + v * c, d = S.terrain.at(X, Z) - t.level; d > 0 ? cut += d * 16 : fill -= d * 16; most = Math.max(most, Math.abs(d)); h += `<rect x="${X - 2.1}" y="${Y(Z) - 2.1}" width="4.2" height="4.2" transform="rotate(${-t.rot} ${X} ${Y(Z)})" fill="var(--${d > 0 ? "red" : "blue"})" fill-opacity="${Math.min(.95, .12 + Math.abs(d) / 2.2)}"/>`; } });
+  h += S.SHAPES.map(q => `<polygon points="${pts(S.outline(t, q))}" fill="none" stroke="var(--ink)" stroke-width="${q.perm ? 1.6 : 1}" ${q.perm ? "" : 'stroke-dasharray="4 3"'}/>`).join("") + `<circle cx="${cx}" cy="${Y(cy)}" r="3" fill="var(--ink)"/>`;
+  h += net.paths.map(p => line(p.p, "new", 4, 'stroke-opacity=".8"')).join("");
+  const L = (q, l) => { const [X, Z] = [(q.r[0] + q.r[1]) / 2, (q.r[2] + q.r[3]) / 2], v = t.mirror ? -Z : Z; return `<text x="${cx + X * c - v * s}" y="${Y(cy + X * s + v * c) + 3}" font-size="9.5" font-weight="600" text-anchor="middle" stroke="var(--bg)" stroke-width="3" paint-order="stroke">${l}</text>`; };
+  h += L(S.SHAPES[1], "crane pad") + L(S.SHAPES[2], "blades") + L(S.SHAPES[3], "crane boom") + `<path d="M${vx + 12} ${vy + 228}h50" stroke="var(--ink)" stroke-width="2"/><text x="${vx + 12}" y="${vy + 223}" font-size="9.5" stroke="var(--bg)" stroke-width="3" paint-order="stroke">50 m</text>`;
+  $("close").innerHTML = h; $("clW").innerHTML = "Red is dug out, blue is filled in; stronger colour means deeper. Dashed areas are temporary."; $("facts").innerHTML = [[nf(cut) + " m³", "dug out"], [nf(fill) + " m³", "filled in"], [nf(most, 1) + " m", "deepest change"]].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join("");
+}
+function chart() {
+  const el = $("chart"), w = el.clientWidth, h = 320; if (!w) return; const P = []; pool.forEach(q => { const s = S.total(q.T); if (q.T.length === T.length && !P.some(p => p.near === s.near && p.earth <= s.earth)) P.push({ ...s, price: q.price }); });
+  const F = P.filter(p => !P.some(q => q !== p && q.near <= p.near && q.earth <= p.earth)).sort((a, b) => a.near - b.near), me = S.total(T), all = [...F, me]; if (!F.length) { el.innerHTML = ""; return; }
+  const x1 = Math.max(4, ...all.map(p => p.near)) + 1, y0 = Math.floor(Math.min(...all.map(p => p.earth)) / 1000) * 1000 - 500, y1 = Math.ceil(Math.max(...all.map(p => p.earth)) / 1000) * 1000 + 500, X = v => 54 + v / x1 * (w - 74), Z = v => 14 + (y1 - v) / (y1 - y0) * (h - 66); let g = ""; const st = y1 - y0 > 6000 ? 2000 : 1000;
+  for (let v = Math.ceil(y0 / st) * st; v <= y1; v += st) g += `<path d="M54 ${Z(v)}H${w - 10}" stroke="var(--line)"/><text x="46" y="${Z(v) + 5}" font-size="13" text-anchor="end">${nf(v)}</text>`;
+  for (let v = 0; v <= x1; v += x1 > 9 ? 2 : 1) g += `<text x="${X(v)}" y="${h - 30}" font-size="13" text-anchor="middle">${v}</text>`;
+  g += `<text x="54" y="${h - 6}" font-size="14">Neighbours' parcels touched by pads</text><text x="58" y="12" font-size="14">m³ of earth</text><polyline points="${F.map(p => X(p.near) + "," + Z(p.earth)).join(" ")}" fill="none" stroke="var(--blue)" stroke-width="2.5"/>`;
+  g += F.map(p => `<g role="button" tabindex="0" data-p="${p.price}" aria-label="${p.near} parcels, ${nf(p.earth)} cubic metres. Use this layout"><circle cx="${X(p.near)}" cy="${Z(p.earth)}" r="20" fill="transparent"/><circle cx="${X(p.near)}" cy="${Z(p.earth)}" r="7" fill="var(--bg)" stroke="var(--blue)" stroke-width="3"/></g>`).join("") + `<circle cx="${X(me.near)}" cy="${Z(me.earth)}" r="9" fill="var(--ink)" style="pointer-events:none"/><text x="${X(me.near) + (X(me.near) > w - 90 ? -14 : 14)}" y="${Z(me.earth) - 12}" font-size="14" font-weight="800" text-anchor="${X(me.near) > w - 90 ? "end" : "start"}" stroke="var(--bg)" stroke-width="4" paint-order="stroke">on the map</text>`;
+  el.setAttribute("viewBox", `0 0 ${w} ${h}`); el.innerHTML = g;
+  const a = F[0], b = F[F.length - 1]; $("trT").textContent = F.length > 1 ? `Touching ${b.near - a.near} more of the neighbours' parcels saves ${nf(a.earth - b.earth)} m³ of earth (${Math.round((1 - b.earth / a.earth) * 100)}%). Software can draw that line; choosing the point on it is a person's job. Press a point to see its layout.` : "Here one layout is best on both counts, so there is nothing to trade.";
+}
+function table() { $("tab").innerHTML = saved.length ? `<thead><tr><th>Layout</th><th>Turbines</th><th>Earth, m³</th><th>Parcels</th><th>Road, km</th><th></th></tr></thead><tbody>` + saved.map((v, i) => `<tr><td><b>${v.name}</b></td><td>${v.n}</td><td>${nf(v.earth)}</td><td>${v.near}</td><td>${nf(v.km, 1)}</td><td><button type="button" data-v="${i}">Show</button></td></tr>`).join("") + "</tbody>" : ""; }
+let usual = null;
+/* earth on the true ground against the model, for a list of placements */
+function gap(L) { let real = 0, mod = 0; L.forEach(t => { const Z = [], a = t.rot * Math.PI / 180, c = Math.cos(a), n = Math.sin(a); S.SHAPES.forEach(q => { const [x0, x1, y0, y1] = q.c ? [-12, 12, -12, 12] : q.r; for (let x = x0 + 1; x < x1; x += 2) for (let y = y0 + 1; y < y1; y += 2) { if (q.c && Math.hypot(x, y) > 12 || !q.c && q.perm && Math.hypot(x, y) <= 12) continue; const v = t.mirror ? -y : y; Z.push(S.ground(t.x + x * c - v * n, t.y + x * n + v * c)); } }); const h = Z.reduce((a, b) => a + b, 0) / Z.length; real += Z.reduce((a, z) => a + Math.abs(z - h), 0) * 4; mod += t.earth; }); return { real, p: Math.round((real / mod - 1) * 100) }; }
+function trust() {
+  const g = S.terrain, m = Math.max(g.before, g.after); $("err").innerHTML = [["", g.before, "typical error of the raw satellite model"], ["ok", g.after, `after correction with ${nf(g.used)} survey points`]].map(([c, v, t]) => `<div class="${c}"><span><b>${nf(v, 1)} m</b> ${t}</span><i style="width:${v / m * 100}%"></i></div>`).join("") + `<p class="s mut">Measured on ${nf(g.hidden)} hidden survey points of the invented site.</p>`;
+  const L = T.filter(t => !(t.why && t.why.length)); if (!L.length || !A) { $("curse").textContent = ""; return; }
+  if (usual === null) usual = gap(A.cand.filter((_, i) => i % 17 === 0).map(c => { const n = S.cheapest(c.best); return { x: c.x, y: c.y, ...S.turn(c.best[n][1]), earth: c.best[n][0] }; })).p;
+  const g2 = gap(L), w = p => `${Math.abs(p)}% ${p >= 0 ? "more" : "less"}`; $("curse").textContent = `Because this site is invented, the true ground is known too. An average usable spot needs ${w(usual)} earth than the model says. The spots chosen here need ${w(g2.p)}, ${nf(g2.real)} m³ in all.` + (g2.p > usual + 2 ? " The search favours places where the model errs in its favour, so its best figure needs a margin." : "");
+}
+function show() { if (!T.some(t => t.name === sel)) sel = T[0] ? T[0].name : null; words(); draw(); closeup(); chart(); trust(); }
+
+/* ---- solving ---- */
+function name(L) { const used = new Set(L.filter(t => t.name).map(t => t.name)); let n = 1; L.filter(t => !t.name).sort((a, b) => a.x - b.x).forEach(t => { while (used.has("T" + n)) n++; t.name = "T" + n; used.add("T" + n); }); return L; }
+const recheck = o => { pins = pins.map(p => { const r = S.place(p.x, p.y, { ...o, others: pins.filter(q => q !== p) }); return { ...r, name: p.name, pin: true }; }); };
+let key = "";
+function run() {
+  if (!A) return; const o = opt(), id = ++job; recheck(o); const k = sig(); if (k !== key) { key = k; pool = []; }
+  const solve = price => { const r = S.solve(A.cand, { ...o, price, pinned: pins }).T.map(t => ({ ...t, name: t.pin ? t.name : undefined })); pool.push({ price, T: r }); };
+  const pick = () => { const b = S.choose(pool.map(q => q.T), o); T = name(b.map(t => ({ ...t }))); net = S.roads(T, o.grade); };
+  if (!pool.some(q => q.price === o.price)) solve(o.price); pick(); show();
+  const rest = S.PRICES.filter(p => !pool.some(q => q.price === p)); (function step() { if (id !== job) return; if (!rest.length) { pick(); show(); return; } solve(rest.shift()); setTimeout(step, 0); })();
+}
+const snap = () => ({ v: ["count", "price", "wind", "grade"].map(i => $(i).value), pins: pins.map(p => ({ x: p.x, y: p.y, name: p.name })) });
+const put = s => { ["count", "price", "wind", "grade"].forEach((i, k) => { $(i).value = s.v[k]; }); pins = s.pins.map(p => ({ ...p, pin: true })); };
+const remember = () => { hist.push(snap()); if (hist.length > 40) hist.shift(); };
+let before = null, wait = 0;
+["count", "price", "wind", "grade"].forEach(i => { $(i).addEventListener("pointerdown", () => { before = snap(); }); $(i).addEventListener("input", () => { if (before) { hist.push(before); before = null; } words(); clearTimeout(wait); wait = setTimeout(run, 60); }); });
+$("undo").onclick = () => { const s = hist.pop(); if (s) { put(s); run(); } };
+$("free").onclick = () => { remember(); pins = []; run(); };
+$("steps").onclick = e => { const b = e.target.closest("button"); if (b) { stage = +b.dataset.s; words(); ground(); draw(); $("steps").children[stage].focus(); } };
+
+/* ---- moving a turbine by hand ---- */
+function moveTo(n, x, y, done) {
+  x = Math.max(20, Math.min(S.W - 20, x)); y = Math.max(20, Math.min(S.H - 20, y)); const o = opt(), i = T.findIndex(t => t.name === n); if (i < 0) return;
+  T[i] = { ...S.place(x, y, { ...o, others: T.filter((_, j) => j !== i) }), name: n, pin: true }; sel = n;
+  if (done) { pins = pins.filter(p => p.name !== n).concat(T[i]); run(); } else { net = { ...net, paths: net.paths.filter(p => p.i !== i) }; words(); draw(); closeup(); }
+}
+let drag = null; const sv = $("sv"), where = e => { const r = sv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * S.W, S.H - (e.clientY - r.top) / r.height * S.H]; };
+sv.addEventListener("pointerdown", e => { const g = e.target.closest(".t"); if (!g) return; const p = where(e), t = T.find(q => q.name === g.dataset.n); drag = { n: t.name, dx: t.x - p[0], dy: t.y - p[1], sx: e.clientX, sy: e.clientY, on: false }; sel = t.name; e.preventDefault(); sv.setPointerCapture(e.pointerId); draw(); closeup(); });
+sv.addEventListener("pointermove", e => { if (!drag) return; if (!drag.on) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return; drag.on = true; job++; remember(); } const p = where(e); moveTo(drag.n, p[0] + drag.dx, p[1] + drag.dy, false); });
+const drop = e => { if (!drag) return; const d = drag; drag = null; if (d.on) { const t = T.find(q => q.name === d.n); moveTo(d.n, t.x, t.y, true); } else { const g = sv.querySelector(`[data-n="${d.n}"]`); if (g) g.focus({ preventScroll: true }); draw(); } };
+sv.addEventListener("pointerup", drop); sv.addEventListener("pointercancel", drop);
+sv.addEventListener("touchstart", e => { if (e.target.closest(".t")) e.preventDefault(); }, { passive: false });
+sv.addEventListener("focusin", e => { const g = e.target.closest(".t"); if (g && g.dataset.n !== sel) { sel = g.dataset.n; draw(); closeup(); } });
+sv.addEventListener("keydown", e => { const g = e.target.closest(".t"), k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (!g || !k) return; e.preventDefault(); const t = T.find(q => q.name === g.dataset.n), s = e.shiftKey ? 60 : 12; remember(); moveTo(t.name, t.x + k[0] * s, t.y + k[1] * s, true); });
+
+/* ---- compare, export ---- */
+$("save").onclick = () => { const s = S.total(T); saved.push({ name: String.fromCharCode(65 + nextV++ % 26), ...s, km: net.km, s: snap() }); if (saved.length > 5) saved.shift(); table(); };
+$("tab").onclick = e => { const b = e.target.closest("button"); if (b) { remember(); put(saved[+b.dataset.v].s); stage = 3; ground(); run(); $("map").scrollIntoView({ block: "center" }); } };
+const pickPoint = e => { const g = e.target.closest("[data-p]"); if (!g || e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); remember(); const v = +g.dataset.p; $("price").value = v; run(); };
+$("chart").addEventListener("click", pickPoint); $("chart").addEventListener("keydown", pickPoint);
+$("dl").onclick = async () => {
+  const b = $("dl"), text = S.dxf(T, net), say = t => { b.textContent = t; setTimeout(() => { b.textContent = "Download the drawing (DXF)"; }, 2500); };
+  try {
+    const file = new Blob([text], { type: "application/dxf" });
+    if (dl) await dl.save({ filename: "turbine-layout.dxf", data: file });
+    else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = "turbine-layout.dxf"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+    say("Saved");
+  } catch (x) { say("Not saved"); }
+};
+if (window.claude && window.claude.use) window.claude.use("downloads").then(d => { dl = d; });
+
+/* ---- start ---- */
+const size = new ResizeObserver(() => { ground(); draw(); chart(); }); size.observe($("map"));
+const themed = () => { ground(); }; new MutationObserver(themed).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themed);
+function start(d) {
+  if (d && d.now) { put(d.now); saved = d.saved || []; nextV = d.nextV || saved.length; }
+  words(); trust(); table(); const g = S.search(); (function step() { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < 40); if (r.done) { A = r.value; $("wait").remove(); if (!saved.length && !pins.length) { const s = $("price").value; run(); setTimeout(() => { if (!saved.length) $("save").click(); }, 1500); } else run(); } else { $("bar").style.width = r.value * 100 + "%"; setTimeout(step, 0); } })();
+}
+const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ now: snap(), saved, nextV })); if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
+}
+</script>
+</body>
+</html>
